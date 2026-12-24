@@ -233,10 +233,10 @@ public class ConventionScopeIncrementalTests
     [Fact]
     public void ScopeEdit_ChangesOnlyTheEditedRule_WhichCarriesTheNewScope()
     {
-        const string before = """
+        var before = """
             .ByNamespace(ns => ns.StartsWith("MyCompany.Shared"), Lifetime.Singleton)
                         .ByTypeName((ns, name) => name.EndsWith("Clock"), Lifetime.Singleton)
-            """;
+            """.ReplaceLineEndings("\n");
         var after = before.Replace("Lifetime.Singleton)\n", "Lifetime.Singleton, ConventionScope.AllReferences)\n", StringComparison.Ordinal);
         Assert.NotEqual(before, after);
 
