@@ -5,7 +5,7 @@ title: Diagnostics
 # Diagnostics
 [← Back to Servicefy](./index.md)
 
-Servicefy reports compile-time diagnostics with codes `SVCFY001`–`SVCFY017` (`SVCFY004` is
+Servicefy reports compile-time diagnostics with codes `SVCFY001`–`SVCFY018` (`SVCFY004` is
 reserved/removed — see note below).
 
 | Code | Severity | Condition |
@@ -14,7 +14,7 @@ reserved/removed — see note below).
 | [SVCFY002](#svcfy002) | Error | Explicit service type is not implemented by the decorated class |
 | [SVCFY003](#svcfy003) | Error | No-explicit-type attribute applied to a class that implements zero interfaces |
 | [SVCFY005](#svcfy005) | Error | `[Configure]` missing section name or lifetime |
-| [SVCFY006](#svcfy006) | Error | `[Configure]` applied to a class without a parameterless constructor |
+| [SVCFY006](#svcfy006) | Error | `[Configure]` applied to a class without a public parameterless constructor |
 | [SVCFY007](#svcfy007) | Error | Decorator has no public constructor accepting the decorated interface type |
 | [SVCFY008](#svcfy008) | Error | Decorator class registered with a non-keyed `[Add*]` attribute |
 | [SVCFY009](#svcfy009) | Error | `[AddSelf*]` applied to an abstract or static class |
@@ -26,6 +26,7 @@ reserved/removed — see note below).
 | [SVCFY015](#svcfy015) | Warning | Decorator declared both via `[DecoratorFor<T>]`/`[Decorator]` and `.Decorate<,>()` for the same service — duplicate dropped |
 | [SVCFY016](#svcfy016) | Error | `ByBaseType(Type, ...)` called with a non-generic `typeof(IFoo)` — the overload requires a generic type |
 | [SVCFY017](#svcfy017) | Warning | `ConventionScope.AllReferences` combined with a predicate that matches (almost) everything |
+| [SVCFY018](#svcfy018) | Error | `[Configure]` cannot generate Native AOT-safe binding for this settings type |
 
 > `SVCFY004` ("ambiguous service type") no longer exists as a separate code — classes implementing
 > multiple interfaces are registered against **all** of them instead.
@@ -78,8 +79,8 @@ public class MyOptions { }
 
 ## SVCFY006
 
-[`[Configure]`](byconfiguration/configure.md) requires the decorated class to have a parameterless
-constructor, since `IOptions<T>` binding relies on it.
+[`[Configure]`](byconfiguration/configure.md) requires a public parameterless constructor so that
+the generated singleton factory or the options factory can create the settings object.
 
 ```csharp
 [Configure("MySection", Lifetime.Singleton)]
@@ -284,3 +285,19 @@ Narrow the predicate to your own namespaces, which also lets the generator skip 
 ```csharp
 .ByNamespace(ns => ns.StartsWith("MyCompany."), Lifetime.Scoped, ConventionScope.AllReferences);
 ```
+
+## SVCFY018
+
+`[Configure]` cannot bind this type without unsupported runtime discovery. The diagnostic identifies
+the unsupported type or member. Servicefy does not emit a partial registration.
+
+```csharp
+[Configure("Mail", Lifetime.Scoped)] // SVCFY018: collection property
+public class MailSettings
+{
+    public string[] Hosts { get; set; } = [];
+}
+```
+
+Use a [supported scalar property](byconfiguration/configure.md), bind a narrower section, or remove
+`[Configure]` and register an explicit factory that constructs the object without reflection.

@@ -20,7 +20,7 @@ internal static class RegistrationByConfigurationEmitter
     internal static void Emit(SourceProductionContext spc, (Compilation Compilation, ImmutableArray<DecorateCall> DecorateCalls) source)
     {
         var (compilation, decorateCalls) = source;
-        var (serviceRegs, keyedRegs, configRegs, decoratorEntries) = CollectRegistrations(compilation, decorateCalls);
+        var (serviceRegs, keyedRegs, configRegs, decoratorEntries) = CollectRegistrations(spc, compilation, decorateCalls);
         var referencedNamespaces = AggregationScanner.GetReferencedServicefyNamespaces(compilation);
 
         var validDecoratorMap = ValidateAndBuildDecoratorMap(spc, serviceRegs, decoratorEntries);
@@ -53,7 +53,7 @@ internal static class RegistrationByConfigurationEmitter
         List<KeyedServiceRegistration> Keyed,
         List<ConfigurationRegistration> Config,
         List<InterfaceDecoratorEntry> Decorators)
-    CollectRegistrations(Compilation compilation, ImmutableArray<DecorateCall> decorateCalls)
+    CollectRegistrations(SourceProductionContext spc, Compilation compilation, ImmutableArray<DecorateCall> decorateCalls)
     {
         var service = new List<ServiceRegistration>();
         var keyed   = new List<KeyedServiceRegistration>();
@@ -68,7 +68,7 @@ internal static class RegistrationByConfigurationEmitter
                 : assemblyKey;
 
             foreach (var attr in type.GetAttributes())
-                CollectFromAttribute(attr, type, assemblyKey, typeNs, compilation, service, keyed, config);
+                CollectFromAttribute(spc, attr, type, assemblyKey, typeNs, compilation, service, keyed, config);
         }
 
         // [DecoratorFor<T>] / [Decorator] may sit on types of referenced projects too.
@@ -81,6 +81,7 @@ internal static class RegistrationByConfigurationEmitter
     }
 
     private static void CollectFromAttribute(
+        SourceProductionContext spc,
         AttributeData attr,
         INamedTypeSymbol type,
         string assemblyKey,
@@ -118,13 +119,16 @@ internal static class RegistrationByConfigurationEmitter
         }
         else if (AttributeParser.TryGetConfigureRegistration(attr, out var section, out lifetime))
         {
-            if (section is null || lifetime is null) return;
+            var location = attr.ApplicationSyntaxReference?.GetSyntax()?.GetLocation();
+            if (string.IsNullOrWhiteSpace(section) || lifetime is null)
+            {
+                spc.ReportDiagnostic(new SVCFY005(location).CreateDiagnostic(type.Name));
+                return;
+            }
 
-            var hasDefaultCtor = !type.InstanceConstructors.Any(c => !c.IsImplicitlyDeclared)
-                                 || type.InstanceConstructors.Any(c => c.Parameters.Length == 0);
-            if (!hasDefaultCtor) return;
-
-            config.Add(new ConfigurationRegistration(assemblyKey, typeNs, implFqn, section, lifetime));
+            var properties = ConfigurationBinding.Analyze(spc, type, location);
+            if (properties is not null)
+                config.Add(new ConfigurationRegistration(assemblyKey, typeNs, implFqn, section, lifetime, properties));
         }
     }
 
@@ -285,21 +289,7 @@ internal static class RegistrationByConfigurationEmitter
         }
 
         foreach (var r in config)
-        {
-            var escaped = r.Section.Replace("\"", "\\\"");
-            if (r.Lifetime == AttributeParser.SingletonLifetime)
-            {
-                // Singletons are created once and never see a config reload, so IOptionsMonitor<T>
-                // would add no value here — bind the section once at registration time.
-                sb.AppendLine($"            services.AddSingleton(_ => configuration.GetSection(\"{escaped}\").Get<{r.Impl}>() ?? throw new InvalidOperationException(\"Unable to bind section '{escaped}' to type {r.Impl}.\"));");
-            }
-            else
-            {
-                // IOptionsMonitor<T> picks up appsettings.json reloads at runtime.
-                sb.AppendLine($"            services.Configure<{r.Impl}>(configuration.GetSection(\"{escaped}\"));");
-                sb.AppendLine($"            services.Add{r.Lifetime}(sp => sp.GetRequiredService<IOptionsMonitor<{r.Impl}>>().Value);");
-            }
-        }
+            ConfigurationBindingEmitter.Emit(sb, r);
 
         if (referencedNamespaces.Count > 0)
         {

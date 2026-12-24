@@ -7,8 +7,7 @@ using Servicefy.Package.Diagnostics;
 namespace Servicefy.Package.ByConfiguration.Generators.Emit;
 
 /// <summary>
-/// Validates Servicefy attribute usage on class declarations and reports
-/// compile-time diagnostics (SVCFY001–SVCFY006).
+/// Validates service and decorator attributes on class declarations.
 /// </summary>
 internal static class DiagnosticsByConfigurationEmitter
 {
@@ -25,7 +24,7 @@ internal static class DiagnosticsByConfigurationEmitter
             if (symbol is null) continue;
 
             foreach (var attr in symbol.GetAttributes())
-                Validate(spc, attr, classDecl, symbol, compilation);
+                Validate(spc, attr, symbol, compilation);
         }
     }
 
@@ -36,12 +35,10 @@ internal static class DiagnosticsByConfigurationEmitter
     private static void Validate(
         SourceProductionContext spc,
         AttributeData attr,
-        ClassDeclarationSyntax classDecl,
         INamedTypeSymbol symbol,
         Compilation compilation)
     {
         var attrLocation  = attr.ApplicationSyntaxReference?.GetSyntax()?.GetLocation();
-        var classLocation = classDecl.Identifier.GetLocation();
 
         if (AttributeParser.TryGetServiceRegistration(attr, out var lifetime, out var explicitType))
         {
@@ -58,12 +55,6 @@ internal static class DiagnosticsByConfigurationEmitter
         if (AttributeParser.TryGetKeyedServiceRegistration(attr, out _, out _, out var keyedType))
         {
             ValidateKeyedRegistration(spc, attr, symbol, compilation, keyedType, attrLocation);
-            return;
-        }
-
-        if (AttributeParser.TryGetConfigureRegistration(attr, out var section, out var configLifetime))
-        {
-            ValidateConfigureRegistration(spc, symbol, section, configLifetime, attrLocation, classLocation);
             return;
         }
 
@@ -125,27 +116,6 @@ internal static class DiagnosticsByConfigurationEmitter
     {
         explicitType ??= AttributeParser.TryGetKeyedServiceTypeFromArgs(attr, compilation);
         ValidateInterfaceResolution(spc, symbol, explicitType, attrLocation);
-    }
-
-    private static void ValidateConfigureRegistration(
-        SourceProductionContext spc,
-        INamedTypeSymbol symbol,
-        string? section,
-        string? lifetime,
-        Location? attrLocation,
-        Location classLocation)
-    {
-        if (section is null || lifetime is null)
-        {
-            spc.ReportDiagnostic(new SVCFY005(attrLocation).CreateDiagnostic(symbol.Name));
-            return;
-        }
-
-        var hasDefaultCtor = !symbol.InstanceConstructors.Any(c => !c.IsImplicitlyDeclared)
-                             || symbol.InstanceConstructors.Any(c => c.Parameters.Length == 0);
-
-        if (!hasDefaultCtor)
-            spc.ReportDiagnostic(new SVCFY006(classLocation).CreateDiagnostic(symbol.Name));
     }
 
     /// <summary>

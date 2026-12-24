@@ -5,6 +5,20 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `[Configure]` generates direct property assignments instead of reflection-based binding. Singleton
+  settings now work under Native AOT; scoped and transient services use `IOptionsMonitor<T>.CurrentValue`
+  and respond to configuration reloads (#23).
+
+### Changed
+
+- **Breaking:** `[Configure]` requires a public parameterless constructor (`SVCFY006`). Unsupported
+  shapes such as nested objects, collections and init-only properties now report `SVCFY018` at build
+  time. See [supported settings and migration](docs/byconfiguration/configure.md).
+
 ## [1.2.1] - 2026-11-14
 
 ### Added
