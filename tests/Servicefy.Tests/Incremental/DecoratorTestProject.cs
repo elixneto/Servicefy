@@ -115,7 +115,7 @@ internal static class DecoratorTestProject
 
     public const string OpenGenericDecorate = ".Decorate(typeof(IRepository<>), typeof(LoggingRepository<>));";
 
-    public const string Startup = """
+    public static readonly string Startup = """
         using TestAssembly.Data;
         using TestAssembly.Orders;
         using TestAssembly.Payments;
@@ -136,7 +136,7 @@ internal static class DecoratorTestProject
                 }
             }
         }
-        """;
+        """.ReplaceLineEndings("\n");
 
     public const string Utilities = """
         namespace TestAssembly.Utilities
