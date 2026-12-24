@@ -6,10 +6,10 @@ title: Configure
 
 [← Back to ByConfiguration](index.md)
 
-Binds a configuration section to the decorated class and registers it directly as `T` (not
-`IOptions<T>`), with the given [`Lifetime`](lifetime.md). The generated code differs by lifetime so
-that **Scoped** and **Transient** registrations pick up `appsettings.json` reloads at runtime, while
-**Singleton** stays a simple one-time bind.
+Registers the decorated settings class directly as `T` with the given [`Lifetime`](lifetime.md).
+Servicefy generates assignments to known properties. It reads values at runtime without calling
+`ConfigurationBinder.Get<T>()`, `Bind` or `Configure<T>(IConfiguration)`. There is no reflection
+fallback or need to enable the framework configuration binding generator.
 
 ## Signature
 
@@ -17,8 +17,8 @@ that **Scoped** and **Transient** registrations pick up `appsettings.json` reloa
 [Configure("Smtp", Lifetime.Singleton)]
 public class SmtpOptions
 {
-    public string Host { get; set; }
-    public int Port { get; set; }
+    public string Host { get; set; } = "localhost";
+    public int Port { get; set; } = 25;
 }
 ```
 
@@ -27,7 +27,28 @@ public class SmtpOptions
 | `sectionName` | The name of the configuration section to bind, e.g. `"Smtp"`. |
 | `lifetime` | The desired registration [`Lifetime`](lifetime.md) for the bound type. |
 
-## Generated code
+```csharp
+builder.Services.AddServicefy(builder.Configuration);
+```
+
+## Supported settings and migration
+
+Use a concrete, non-generic class accessible to generated code, with a public parameterless
+constructor. Public instance properties, including inherited ones, must have public `get` and `set`
+accessors. Property names are the keys by default; `[ConfigurationKeyName("server-name")]` overrides
+the key. A section name can include `:` to select a subtree.
+
+- Supported: `string`, `bool`, `char`, signed and unsigned 8/16/32/64-bit integers, `float`, `double`,
+  `decimal`, enums, `Guid`, `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan` and
+  nullable forms. Parsing uses invariant culture where applicable and ignores case for enums.
+- Missing keys preserve property initializers. An empty string maps to `null` for nullable value
+  types. An invalid scalar throws `InvalidOperationException` with the key path, not the input value.
+- Nested objects, collections, public instance fields, indexers, `required`, `init` and read-only
+  properties are unsupported. Unlike earlier reflection-based binding, these shapes produce a
+  compile-time error. Move a nested settings object to its own `[Configure("Parent:Child", ...)]`
+  class, or remove the attribute and register a custom, statically typed factory.
+
+## Lifetime and reload behavior
 
 ### Scoped / Transient — reload-aware via `IOptionsMonitor<T>`
 
@@ -35,54 +56,44 @@ public class SmtpOptions
 [Configure("TenantSettings:Database", Lifetime.Transient)]
 public class TenantDatabaseConfig
 {
-    public string ConnectionString { get; set; }
+    public string ConnectionString { get; set; } = "";
 }
 ```
 ```csharp
-// generated
-services.Configure<TenantDatabaseConfig>(configuration.GetSection("TenantSettings:Database"));
-services.AddTransient(sp => sp.GetRequiredService<IOptionsMonitor<TenantDatabaseConfig>>().Value);
+// Equivalent registration (simplified)
+var section = configuration.GetSection("TenantSettings:Database");
+services.AddSingleton<IOptionsChangeTokenSource<TenantDatabaseConfig>>(
+    new ConfigurationChangeTokenSource<TenantDatabaseConfig>(section));
+services.Configure<TenantDatabaseConfig>(options =>
+{
+    if (section["ConnectionString"] is string value)
+        options.ConnectionString = value;
+});
+services.AddTransient(sp => sp.GetRequiredService<IOptionsMonitor<TenantDatabaseConfig>>().CurrentValue);
 ```
 
-Each time a `TenantDatabaseConfig` is resolved, it comes from `IOptionsMonitor<T>.Value`, which
-reflects the **current** state of `"TenantSettings:Database"` — including changes made to
-`appsettings.json` at runtime (when the configuration provider has `reloadOnChange: true`). For
-`Lifetime.Scoped`, the only difference is `services.AddScoped(...)` instead of `AddTransient(...)`.
+The monitor caches its current instance until a configuration reload. Transient resolution reads
+that instance on every request; it does not create a fresh copy each time. Scoped resolution keeps
+the instance first resolved in that scope. After reload, new scopes see the new settings. A missing
+section leaves the settings at their defaults. The provider must support change notifications.
 
 ### Singleton — bound once
 
-```csharp
-[Configure("Smtp", Lifetime.Singleton)]
-public class SmtpOptions
-{
-    public string Host { get; set; }
-    public int Port { get; set; }
-}
-```
-```csharp
-// generated
-services.AddSingleton(_ => configuration.GetSection("Smtp").Get<SmtpOptions>()
-    ?? throw new InvalidOperationException("Unable to bind section 'Smtp' to type SmtpOptions."));
-```
-
-A singleton is constructed once and held for the lifetime of the application — wiring it through
-`IOptionsMonitor<T>` would add overhead without giving any benefit, since the singleton instance
-itself would never reflect a later config reload anyway. So singletons bind the section once, at
-registration time, and throw immediately if the section can't be bound.
+The generated factory constructs the object and assigns its properties **on first resolution**.
+A missing section throws `InvalidOperationException` at that point. The same object is returned
+after configuration reloads; a singleton does not use the options monitor.
 
 ## Dependencies
 
-`services.Configure<T>(IConfiguration)` and `IOptionsMonitor<T>` come from
+Singletons require `Microsoft.Extensions.Configuration.Abstractions`. For change notifications add
 [`Microsoft.Extensions.Options.ConfigurationExtensions`](https://www.nuget.org/packages/Microsoft.Extensions.Options.ConfigurationExtensions)
-— add this package to any project using `[Configure(..., Lifetime.Scoped)]` or
-`[Configure(..., Lifetime.Transient)]`. It's commonly already present transitively in ASP.NET Core /
-generic-host applications.
+for scoped or transient settings. ASP.NET Core and generic-host applications commonly include it.
 
 ## Diagnostics
 
 - [`SVCFY005`](../diagnostics.md#svcfy005) — `sectionName` or `lifetime` is omitted.
-- [`SVCFY006`](../diagnostics.md#svcfy006) — the class has no parameterless constructor (required for
-  options binding).
+- [`SVCFY006`](../diagnostics.md#svcfy006) — the class has no public parameterless constructor.
+- [`SVCFY018`](../diagnostics.md#svcfy018) — the settings type or a member is unsupported.
 
 ## See also
 

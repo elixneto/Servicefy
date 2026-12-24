@@ -372,7 +372,7 @@ public class RegistrationGenerationTests
                 [Configure("MySection", Lifetime.Singleton)]
                 public class MyOptions
                 {
-                    public MyOptions() { }
+                    public string Name { get; set; } = "";
                 }
             }
             """;
@@ -384,7 +384,10 @@ public class RegistrationGenerationTests
             .FirstOrDefault(s => s.Contains("ServicefyExtensions"));
 
         Assert.NotNull(generatedSource);
-        Assert.Contains("services.AddSingleton(_ => configuration.GetSection(\"MySection\").Get<global::TestAssembly.MyOptions>()", generatedSource);
+        Assert.Contains("services.AddSingleton<global::TestAssembly.MyOptions>", generatedSource);
+        Assert.Contains("configuration.GetSection(\"MySection\")", generatedSource);
+        Assert.Contains("section[\"Name\"]", generatedSource);
+        Assert.DoesNotContain(".Get<", generatedSource);
         Assert.DoesNotContain("Configure<global::TestAssembly.MyOptions>", generatedSource);
         Assert.DoesNotContain("IOptionsMonitor", generatedSource);
         Assert.DoesNotContain("Microsoft.Extensions.Options", generatedSource);
@@ -414,8 +417,49 @@ public class RegistrationGenerationTests
             .FirstOrDefault(s => s.Contains("ServicefyExtensions"));
 
         Assert.NotNull(generatedSource);
-        Assert.Contains("services.Configure<global::TestAssembly.MyOptions>(configuration.GetSection(\"MySection\"));", generatedSource);
-        Assert.Contains($"services.Add{lifetime}(sp => sp.GetRequiredService<IOptionsMonitor<global::TestAssembly.MyOptions>>().Value);", generatedSource);
+        Assert.Contains("services.Configure<global::TestAssembly.MyOptions>(options =>", generatedSource);
+        Assert.Contains($"services.Add{lifetime}(sp => sp.GetRequiredService<IOptionsMonitor<global::TestAssembly.MyOptions>>().CurrentValue);", generatedSource);
         Assert.Contains("Microsoft.Extensions.Options", generatedSource);
+    }
+
+    [Theory]
+    [InlineData("public string[] Hosts { get; set; }", "Hosts")]
+    [InlineData("public MyOptions Nested { get; set; }", "Nested")]
+    [InlineData("public int Port { get; init; }", "Port")]
+    [InlineData("public required string Token { get; set; }", "Token")]
+    [InlineData("public int Port { get; private set; }", "Port")]
+    [InlineData("public string Server;", "Server")]
+    public void ConfigureAttribute_UnsupportedShape_ReportsAtAttributeWithoutPartialBinding(string member, string name)
+    {
+        var source = $$"""
+            namespace TestAssembly;
+            [Configure("Db", Lifetime.Scoped)]
+            public class MyOptions
+            {
+                public string Host { get; set; }
+                {{member}}
+            }
+            """;
+
+        var (output, diagnostics) = CompilationHelper.RunGenerator(source);
+
+        var error = Assert.Single(diagnostics);
+        Assert.Equal("SVCFY018", error.Id);
+        Assert.Equal(DiagnosticSeverity.Error, error.Severity);
+        Assert.Contains(name, error.GetMessage());
+        Assert.Equal("Configure(\"Db\", Lifetime.Scoped)", source.Substring(error.Location.SourceSpan.Start, error.Location.SourceSpan.Length));
+        Assert.Null(output.GetTypeByMetadataName("TestAssembly.ServicefyExtensions"));
+    }
+
+    [Fact]
+    public void ConfigureAttribute_PrivateConstructor_IsNotConstructible()
+    {
+        var (_, diagnostics) = CompilationHelper.RunGenerator("""
+            namespace TestAssembly;
+            [Configure("Db", Lifetime.Singleton)]
+            public class Settings { private Settings() { } }
+            """);
+
+        Assert.Equal("SVCFY006", Assert.Single(diagnostics).Id);
     }
 }

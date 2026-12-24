@@ -8,5 +8,5 @@ public class SVCFY006(Location? location) : ServicefyDiagnosticBase(location)
     public override string Title => "Parameterless constructor required";
 
     public Diagnostic CreateDiagnostic(string symbolName)
-        => base.Create($"The class {symbolName} needs a parameterless constructor to use Configure.");
+        => base.Create($"The class {symbolName} needs a public parameterless constructor to use Configure.");
 }

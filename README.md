@@ -7,7 +7,7 @@
 
 📖 **[Full documentation](https://elixneto.github.io/Servicefy/)**
 
-Servicefy replaces manual `services.Add*<TService, TImpl>()` calls with attributes or namespace conventions. Everything is generated at build time — no runtime reflection, no performance overhead, AOT-safe.
+Servicefy replaces manual `services.Add*<TService, TImpl>()` calls with attributes or namespace conventions. The generator discovers services at build time and emits registrations without runtime assembly scanning.
 
 **Requirements:** .NET 8+ · C# 12+
 
@@ -43,6 +43,10 @@ public class DatabaseSettings { public string ConnectionString { get; set; } = "
 // Program.cs
 builder.Services.AddServicefy(builder.Configuration);
 ```
+
+`[Configure]` generates direct assignments for flat settings classes with public scalar `get`/`set`
+properties. Unsupported shapes produce `SVCFY018` instead of falling back to reflection.
+See [configuration binding and reload behavior](docs/byconfiguration/configure.md).
 
 Multiple attributes on the same class register it under multiple contracts:
 

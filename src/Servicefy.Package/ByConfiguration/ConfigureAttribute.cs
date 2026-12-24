@@ -8,9 +8,10 @@ public static class ConfigureAttribute
              namespace {{namespacedName}}
              {
                  /// <summary>
-                 /// Binds a configuration section to the decorated class via
-                 /// <c>services.Configure&lt;T&gt;(configuration.GetSection(sectionName))</c> and registers
-                 /// the bound options with the given <see cref="Lifetime"/>.
+                 /// Generates Native AOT-safe assignments for public read/write scalar properties
+                 /// and registers the settings class with the given <see cref="Lifetime"/>.
+                 /// Singletons bind on first resolution. Scoped and transient registrations
+                 /// read <c>IOptionsMonitor&lt;T&gt;.CurrentValue</c> when resolved.
                  /// </summary>
                  /// <seealso href="https://elixneto.github.io/Servicefy/byconfiguration/configure">Configure — Servicefy docs</seealso>
                  [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
@@ -32,7 +33,9 @@ public static class ConfigureAttribute
                      /// <paramref name="lifetime"/> is omitted.
                      /// </exception>
                      /// <exception cref="ArgumentException">
-                     /// <b>SVCFY006</b> — reported at compile time if the class has no parameterless constructor.
+                     /// <b>SVCFY006</b> — the class needs a public parameterless constructor.<br/>
+                     /// <b>SVCFY018</b> — the settings type cannot be bound safely. Use a concrete,
+                     /// non-generic class with public scalar get/set properties or register it manually.
                      /// </exception>
                      public ConfigureAttribute(string sectionName, Lifetime lifetime)
                      {

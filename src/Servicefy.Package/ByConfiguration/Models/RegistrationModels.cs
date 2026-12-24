@@ -26,4 +26,7 @@ internal sealed record ConfigurationRegistration(
     string Namespace,
     string Impl,
     string Section,
-    string Lifetime);
+    string Lifetime,
+    IReadOnlyList<ConfigurationProperty> Properties);
+
+internal sealed record ConfigurationProperty(string Name, string Key, string Type, bool IsNullable, bool IsEnum);
